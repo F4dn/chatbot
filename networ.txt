@@ -1,0 +1,85 @@
+# Create a network for which u can run chroma db and application on smae network
+docker network create chroma-network
+
+# Run ChromaDB with the network
+docker run -d \
+  --name chroma-server \
+  --network chroma-network \
+  --platform linux/amd64 \
+  -p 8000:8000 \
+  -v chroma_data:/data \
+  -e IS_PERSISTENT=TRUE \
+  -e ANONYMIZED_TELEMETRY=FALSE \
+  -e 'CHROMA_SERVER_CORS_ALLOW_ORIGINS=["*"]' \
+  --health-cmd="python3 -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/api/v1/heartbeat\")' || exit 1" \
+  --health-interval=10s \
+  --health-timeout=5s \
+  --health-retries=5 \
+  --health-start-period=30s \
+  --restart unless-stopped \
+  chromadb/chroma:latest
+
+
+
+# Run your app with the network above netoek
+docker run -d \
+  --name your-app \
+  --network chroma-network \
+  -p 5001:5001 \
+  -e CHROMA_URL=http://chroma-server:8000 \
+  your-app-image:latest
+
+
+# for example of running application
+docker run -d \
+  --name chatbot-server \
+  --network chroma-network \
+  -p 5001:5001 \
+  -e CHROMA_URL=http://chroma-server:8000 \
+  --restart unless-stopped \
+  a47188588c3e
+
+
+
+
+version: '3.8'
+
+services:
+  chroma:
+    image: chromadb/chroma:latest
+    platform: linux/amd64
+    container_name: chroma-server
+    ports:
+      - "8000:8000"
+    volumes:
+      - chroma_data:/chroma
+    environment:
+      - IS_PERSISTENT=TRUE
+      - ANONYMIZED_TELEMETRY=FALSE
+      - CHROMA_SERVER_CORS_ALLOW_ORIGINS=["*"]
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8000/api/v1/heartbeat"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  app:
+    build: .
+    container_name: your-app
+    ports:
+      - "5001:5001"
+    environment:
+      - NODE_ENV=production
+      - CHROMA_URL=http://chroma:8000
+    depends_on:
+      chroma:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  chroma_data:
+
+
+
